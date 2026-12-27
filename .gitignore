@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+*.sqlite*
+*.db
+*.log
+*.zip
+.env
+.env.*
+site_config.json
+common_site_config.json
+*.pem
+*.key
+.codex/
+work/
+outputs/
+toolkit_test_*/

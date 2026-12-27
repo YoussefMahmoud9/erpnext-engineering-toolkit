@@ -1,0 +1,124 @@
+{% extends "templates/web.html" %}
+{% block title %}Invoice preview · Engineering Team Demo{% endblock %}
+{% block page_content %}
+<main id="invoice-demo" style="max-width:780px;margin:2rem auto">
+  <h1>Invoice preview</h1>
+  <p>Read-only demonstration using synthetic invoices in an isolated local site.</p>
+  {% if not is_authenticated %}
+  <p>Please <a href="/login?redirect-to=%2Fteam-invoice-preview">sign in</a> to preview invoices.</p>
+  {% else %}
+  <form id="invoice-form">
+    <label for="invoice-name">Saved Sales Invoice name</label>
+    <input class="form-control" id="invoice-name" name="invoice-name" maxlength="140" autocomplete="off" placeholder="Enter a saved invoice name">
+    <button class="btn btn-primary mt-3" type="submit">Preview saved invoice</button>
+  </form>
+  <hr>
+  <label for="local-customer">Unsaved customer name (local preview)</label>
+  <input class="form-control" id="local-customer" maxlength="140" autocomplete="off" placeholder="Type a customer name">
+  <p class="text-muted">Typing here stays in this page and sends no request.</p>
+  <p id="preview-status" role="status" aria-live="polite">Enter a saved invoice name or an unsaved customer name.</p>
+  <section id="preview-result" aria-label="Invoice preview" hidden>
+    <dl>
+      <dt>Customer</dt><dd id="preview-customer"></dd>
+      <dt>Company</dt><dd id="preview-company"></dd>
+      <dt>Currency</dt><dd id="preview-currency"></dd>
+      <dt>Grand total</dt><dd id="preview-total"></dd>
+      <dt>Document status</dt><dd id="preview-docstatus"></dd>
+    </dl>
+  </section>
+  {% endif %}
+</main>
+{% endblock %}
+{% block script %}
+<script>
+(() => {
+  "use strict";
+  const form = document.getElementById("invoice-form");
+  if (!form) return;
+  const nameInput = document.getElementById("invoice-name");
+  const localInput = document.getElementById("local-customer");
+  const status = document.getElementById("preview-status");
+  const result = document.getElementById("preview-result");
+  let revision = 0;
+  let activeRequest;
+
+  // Editing either input invalidates any older response immediately, including
+  // the period before another preview is requested. Abort is only an optimization.
+  function invalidate() {
+    revision += 1;
+    if (activeRequest) activeRequest.abort();
+    result.hidden = true;
+    result.removeAttribute("aria-busy");
+    for (const value of result.querySelectorAll("dd")) value.textContent = "";
+    return revision;
+  }
+
+  function render(data) {
+    const display = {
+      customer: data.customer_name,
+      company: data.company,
+      currency: data.currency,
+      total: data.grand_total,
+      docstatus: ({0: "Draft", 1: "Submitted", 2: "Cancelled"})[data.docstatus]
+    };
+    for (const [field, value] of Object.entries(display)) {
+      document.getElementById(`preview-${field}`).textContent = value ?? "—";
+    }
+    result.hidden = false;
+  }
+
+  nameInput.addEventListener("input", () => {
+    invalidate();
+    status.textContent = "Select Preview saved invoice to load this name.";
+  });
+  localInput.addEventListener("input", () => {
+    invalidate();
+    const customer = localInput.value.trim();
+    status.textContent = customer ? "Unsaved local preview. No invoice was loaded or saved." : "Enter a customer name for a local preview.";
+    if (customer) render({customer_name: customer});
+  });
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const current = invalidate();
+    const name = nameInput.value.trim();
+    if (!name) {
+      status.textContent = "Enter a saved invoice name first.";
+      return;
+    }
+    status.textContent = "Loading invoice preview…";
+    result.setAttribute("aria-busy", "true");
+    const controller = new AbortController();
+    activeRequest = controller;
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    try {
+      const response = await fetch(`/api/method/engineering_team_demo.api.preview_sales_invoice?${new URLSearchParams({name})}`, {
+        method: "GET", credentials: "same-origin", cache: "no-store",
+        headers: {"Accept": "application/json"}, signal: controller.signal
+      });
+      if (current !== revision) return;
+      if (!response.ok) {
+        status.textContent = response.status === 401 || response.status === 403
+          ? "Sign in with an account allowed to read this invoice."
+          : "The invoice could not be loaded. Check its name and your access.";
+        return;
+      }
+      const payload = await response.json();
+      if (current !== revision) return;
+      if (!payload.message || typeof payload.message !== "object") {
+        status.textContent = "No invoice preview is available.";
+        return;
+      }
+      render(payload.message);
+      status.textContent = "Saved invoice loaded. No data was changed.";
+    } catch (error) {
+      if (current !== revision) return;
+      status.textContent = "Request interrupted or timed out. Please retry.";
+    } finally {
+      clearTimeout(timeout);
+      if (current === revision) result.removeAttribute("aria-busy");
+    }
+  });
+})();
+</script>
+{% endblock %}

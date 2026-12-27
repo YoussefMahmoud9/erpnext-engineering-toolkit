@@ -1,0 +1,6 @@
+interface:
+  display_name: "Engineering Team"
+  short_description: "Visible team delivery with security and QA review"
+  default_prompt: "Use $engineering-team to handle this software task with visible role assignments, cross-feature impact checks, and independent review."
+policy:
+  allow_implicit_invocation: true
